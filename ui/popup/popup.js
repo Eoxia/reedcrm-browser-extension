@@ -12,163 +12,7 @@ import { initInlineEdit } from './src/features/inline-edit/index.js';
 import { initAttachments } from './src/features/attachments/index.js';
 import { uploadFileToDoli } from './src/features/attachments/api.js';
 import { attachmentsState, clearTicketFiles, clearOppFiles } from './src/features/attachments/state.js';
-class CustomSelect {
-    constructor(selectElement) {
-        this.selectElement = selectElement;
-        this.container = selectElement.parentElement;
-        this.wrapper = null;
-        this.trigger = null;
-        this.optionsContainer = null;
-        this.searchInput = null;
-        this.optionsList = null;
-
-        this.init();
-    }
-
-    init() {
-        if (!this.container.classList.contains('searchable-select-container')) return;
-
-        // Remove existing wrapper if re-initializing
-        const existingWrapper = this.container.querySelector('.custom-select-wrapper');
-        if (existingWrapper) {
-            this.container.removeChild(existingWrapper);
-        }
-
-        this.selectElement.classList.add('hidden'); // Ensure original select is hidden
-
-        this.wrapper = document.createElement('div');
-        this.wrapper.className = 'custom-select-wrapper';
-
-        this.trigger = document.createElement('div');
-        this.trigger.className = 'custom-select-trigger';
-
-        const selectedOption = this.selectElement.options[this.selectElement.selectedIndex] || this.selectElement.options[0];
-        let triggerText = selectedOption ? selectedOption.textContent : '-- Sélectionnez --';
-
-        this.trigger.innerHTML = `<span>${triggerText}</span>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
-
-        this.optionsContainer = document.createElement('div');
-        this.optionsContainer.className = 'custom-options-container';
-
-        const searchBox = document.createElement('div');
-        searchBox.className = 'custom-search-box';
-        this.searchInput = document.createElement('input');
-        this.searchInput.type = 'text';
-        this.searchInput.id = 'search_' + this.selectElement.id;
-        this.searchInput.name = 'search_' + this.selectElement.id;
-        this.searchInput.placeholder = chrome.i18n.getMessage('popup_jsph_134');
-        searchBox.appendChild(this.searchInput);
-
-        this.optionsList = document.createElement('div');
-        this.optionsList.className = 'custom-options';
-
-        this.optionsContainer.appendChild(searchBox);
-        this.optionsContainer.appendChild(this.optionsList);
-
-        this.wrapper.appendChild(this.trigger);
-        this.wrapper.appendChild(this.optionsContainer);
-        this.container.appendChild(this.wrapper);
-
-        this.renderOptions();
-        this.bindEvents();
-    }
-
-    renderOptions(filter = '') {
-        this.optionsList.innerHTML = '';
-        const lowercaseFilter = filter.toLowerCase();
-        let matchCount = 0;
-
-        Array.from(this.selectElement.options).forEach((option, index) => {
-            const text = option.textContent;
-            const searchContext = (text + ' ' + (option.dataset.search || '')).toLowerCase();
-            if (searchContext.includes(lowercaseFilter)) {
-                const customOption = document.createElement('div');
-                customOption.className = 'custom-option';
-                if (option.disabled) customOption.classList.add('disabled');
-                if (option.selected) customOption.classList.add('selected');
-                customOption.textContent = text;
-                customOption.dataset.value = option.value;
-                customOption.dataset.index = index;
-
-                customOption.addEventListener('click', (e) => {
-                    if (option.disabled) return;
-                    e.stopPropagation();
-                    this.selectOption(option.value, customOption);
-                });
-
-                this.optionsList.appendChild(customOption);
-                matchCount++;
-            }
-        });
-
-        if (matchCount === 0) {
-            const noMatch = document.createElement('div');
-            noMatch.className = 'custom-option disabled';
-            noMatch.textContent = chrome.i18n.getMessage('popup_js_110');
-            this.optionsList.appendChild(noMatch);
-        }
-    }
-
-    selectOption(value, optionElement) {
-        this.selectElement.value = value;
-        // Trigger generic change event on original select to notify listeners
-        this.selectElement.dispatchEvent(new Event('change'));
-
-        this.trigger.querySelector('span').textContent = optionElement.textContent;
-
-        // Update selected class visually
-        const allOptions = this.optionsList.querySelectorAll('.custom-option');
-        allOptions.forEach(opt => opt.classList.remove('selected'));
-        optionElement.classList.add('selected');
-
-        this.close();
-    }
-
-    bindEvents() {
-        this.trigger.addEventListener('click', () => {
-            this.wrapper.classList.toggle('open');
-            this.trigger.classList.toggle('open');
-            if (this.wrapper.classList.contains('open')) {
-                this.searchInput.value = '';
-                this.renderOptions(); // Render all on open
-                setTimeout(() => this.searchInput.focus(), 100);
-            }
-        });
-
-        this.searchInput.addEventListener('input', (e) => {
-            this.renderOptions(e.target.value);
-        });
-
-        // Close when clicking outside
-        this._outsideClickHandler = (e) => {
-            if (this.wrapper && !this.wrapper.contains(e.target)) {
-                this.close();
-            }
-        };
-        document.addEventListener('click', this._outsideClickHandler);
-    }
-
-    close() {
-        this.wrapper.classList.remove('open');
-        this.trigger.classList.remove('open');
-    }
-
-    // Call this if the underlying <select> is modified externally
-    update() {
-        if (!this.wrapper || !this.trigger || !this.optionsList) {
-            this.init();
-            return;
-        }
-        const selectedOption = this.selectElement.options[this.selectElement.selectedIndex] || this.selectElement.options[0];
-        const triggerSpan = this.trigger.querySelector('span');
-        if (triggerSpan && selectedOption) {
-            triggerSpan.textContent = selectedOption.textContent;
-        }
-        const currentFilter = this.searchInput ? this.searchInput.value : '';
-        this.renderOptions(currentFilter);
-    }
-}
+import { CustomSelect } from '../components/custom-select.js';
 
 document.addEventListener('DOMContentLoaded', () => {
     try {
@@ -396,9 +240,69 @@ document.addEventListener('DOMContentLoaded', () => {
                 tiersSelect.value = currentVal;
             }
             if (!window.ticketTiersSelect) {
-                window.ticketTiersSelect = new CustomSelect(tiersSelect);
+                window.ticketTiersSelect = new CustomSelect(tiersSelect, { onSearch: thirdpartySearch });
             } else {
                 window.ticketTiersSelect.update();
+            }
+        }
+
+        // Tiers déjà récupérés, par ID : complétés par la pagination, la recherche et la liste des tickets
+        const knownThirdparties = new Map();
+        const THIRDPARTY_PAGE_SIZE = 500;
+        // Seuls champs utilisés par le popup : une page de 500 tiers complets pèse près de 3 Mo
+        const THIRDPARTY_FIELDS = 'id,name,name_alias,code_client,email';
+
+        // Recherche de tiers sur le serveur, renseignée par loadThirdparties avec le profil actif
+        let searchThirdparties = null;
+        const thirdpartySearch = async (query) => {
+            if (searchThirdparties) await searchThirdparties(query);
+        };
+
+        /**
+         * Récupère les tiers qui répondent à un filtre et les ajoute aux tiers connus.
+         * @param {string} apiUrl - URL de l'API Dolibarr
+         * @param {Object} headers - En-têtes d'authentification
+         * @param {string} sqlFilters - Filtre au format « sqlfilters » de l'API Dolibarr
+         * @param {number} limit - Nombre maximal de tiers
+         * @returns {Promise<Array<Object>>} Tiers trouvés, liste vide si aucun
+         */
+        async function fetchThirdpartiesByFilter(apiUrl, headers, sqlFilters, limit) {
+            const url = `${apiUrl}/thirdparties?limit=${limit}&sortfield=t.nom&sortorder=ASC&properties=${THIRDPARTY_FIELDS}&sqlfilters=${encodeURIComponent(sqlFilters)}`;
+            const response = await fetchDoli(url, { headers });
+            if (!response.ok) {
+                // Dolibarr répond 404 quand aucun tiers ne correspond
+                if (String(response.statusText || '').includes('404')) return [];
+                throw new Error(response.statusText || `Erreur API (${response.status})`);
+            }
+
+            const thirdparties = await response.json();
+            if (!Array.isArray(thirdparties)) return [];
+            thirdparties.forEach(t => knownThirdparties.set(String(t.id), t));
+            return thirdparties;
+        }
+
+        /**
+         * Ajoute un tiers à la liste déroulante s'il n'est pas dans les pages déjà chargées (brouillon, pré-remplissage).
+         * @param {string} apiUrl - URL de l'API Dolibarr
+         * @param {string} token - Clé API Dolibarr
+         * @param {string} entity - Entité MultiCompany éventuelle
+         * @param {string|number} thirdpartyId - ID du tiers attendu
+         * @returns {Promise<void>}
+         */
+        async function ensureThirdpartyOption(apiUrl, token, entity, thirdpartyId) {
+            const id = String(thirdpartyId);
+            if (!/^[1-9]\d*$/.test(id) || knownThirdparties.has(id)) return;
+
+            const headers = {
+                'DOLAPIKEY': token,
+                'Accept': 'application/json',
+                ...(entity ? { 'DOLAPIENTITY': String(entity).trim() } : {})
+            };
+            try {
+                const found = await fetchThirdpartiesByFilter(apiUrl, headers, `(t.rowid:=:${id})`, 1);
+                if (found.length > 0) renderThirdpartiesOptions(document.getElementById('ticket-tiers'), Array.from(knownThirdparties.values()), id);
+            } catch (error) {
+                console.warn("Tiers pré-rempli non récupéré :", error);
             }
         }
 
@@ -412,16 +316,26 @@ document.addEventListener('DOMContentLoaded', () => {
          */
         async function loadThirdparties(apiUrl, token, entity, limit = 50000) {
             const tiersSelect = document.getElementById('ticket-tiers');
-            const tiersMap = new Map();
+            const tiersMap = knownThirdparties;
+            tiersMap.clear();
             const headers = {
                 'DOLAPIKEY': token,
                 'Accept': 'application/json',
                 ...(entity ? { 'DOLAPIENTITY': String(entity).trim() } : {})
             };
 
+            // Tous les tiers restent trouvables à la frappe, même hors des pages déjà chargées
+            searchThirdparties = async (query) => {
+                // ' " ( ) : sont réservés par la syntaxe sqlfilters
+                const term = query.replace(/['"\u2018\u2019():\\]/g, '%');
+                const filter = ['t.nom', 't.name_alias', 't.code_client', 't.email'].map(field => `(${field}:like:'%${term}%')`).join(' or ');
+                const found = await fetchThirdpartiesByFilter(apiUrl, headers, filter, 100);
+                if (found.length > 0) renderThirdpartiesOptions(tiersSelect, Array.from(tiersMap.values()), tiersSelect.value);
+            };
+
             try {
-                const pageSize = 500;
-                const firstUrl = `${apiUrl}/thirdparties?limit=${pageSize}&page=0&sortfield=t.rowid&sortorder=DESC`;
+                const pageSize = THIRDPARTY_PAGE_SIZE;
+                const firstUrl = `${apiUrl}/thirdparties?limit=${pageSize}&page=0&sortfield=t.rowid&sortorder=DESC&properties=${THIRDPARTY_FIELDS}`;
                 const response = await fetchDoli(firstUrl, { headers });
 
                 if (response.ok) {
@@ -435,9 +349,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             (async () => {
                                 try {
                                     let page = 1;
-                                    const maxPages = Math.min(Math.ceil(limit / pageSize), 40);
+                                    const maxPages = Math.ceil(limit / pageSize);
                                     while (page < maxPages && tiersMap.size < limit) {
-                                        const pageUrl = `${apiUrl}/thirdparties?limit=${pageSize}&page=${page}&sortfield=t.rowid&sortorder=DESC`;
+                                        const pageUrl = `${apiUrl}/thirdparties?limit=${pageSize}&page=${page}&sortfield=t.rowid&sortorder=DESC&properties=${THIRDPARTY_FIELDS}`;
                                         const pageRes = await fetchDoli(pageUrl, { headers });
                                         if (!pageRes.ok) break;
                                         const pageData = await pageRes.json();
@@ -457,13 +371,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 } else {
                     tiersSelect.innerHTML = `<option value="">${chrome.i18n.getMessage('popup_5') || 'Client / Prospect'}</option>`;
-                    if (!window.ticketTiersSelect) window.ticketTiersSelect = new CustomSelect(tiersSelect);
+                    if (!window.ticketTiersSelect) window.ticketTiersSelect = new CustomSelect(tiersSelect, { onSearch: thirdpartySearch });
                     else window.ticketTiersSelect.update();
                 }
             } catch (error) {
                 console.error("Erreur fetch tiers:", error);
                 tiersSelect.innerHTML = '<option value="">Erreur chargement</option>';
-                if (!window.ticketTiersSelect) window.ticketTiersSelect = new CustomSelect(tiersSelect);
+                if (!window.ticketTiersSelect) window.ticketTiersSelect = new CustomSelect(tiersSelect, { onSearch: thirdpartySearch });
                 else window.ticketTiersSelect.update();
             }
 
@@ -645,6 +559,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (Array.isArray(tickets) && tickets.length > 0) {
                         const sortedTickets = tickets.sort((a, b) => b.datec - a.datec).slice(0, limit);
                         
+                        // Tiers absents des pages déjà chargées : les demander, sinon le ticket affiche « Tiers #ID »
+                        const missingIds = [...new Set(sortedTickets.map(t => String(t.fk_soc || '')).filter(id => /^[1-9]\d*$/.test(id) && !knownThirdparties.has(id)))];
+                        if (missingIds.length > 0) {
+                            try {
+                                await fetchThirdpartiesByFilter(apiUrl, headers, `(t.rowid:in:${missingIds.join(',')})`, missingIds.length);
+                                store.setThirdparties(Array.from(knownThirdparties.values()));
+                            } catch (e) {
+                                console.warn("Noms des tiers des tickets non récupérés :", e);
+                            }
+                        }
+
                         // Utiliser le Mapper et le Store
                         const mappedTickets = sortedTickets.map(t => mapTicket(t, store.state));
                         store.setTickets(mappedTickets);
@@ -1666,7 +1591,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         const tiersElem = document.getElementById('ticket-tiers');
                         if (tiersElem) {
                             // On attend un peu que la liste des tiers soit chargée
-                            setTimeout(() => {
+                            setTimeout(async () => {
+                                await ensureThirdpartyOption(p.doliUrl, p.doliApiToken, p.doliEntity, doliTiers);
                                 tiersElem.value = doliTiers;
                                 if (window.ticketTiersSelect) window.ticketTiersSelect.update();
                                 

@@ -768,11 +768,11 @@ document.getElementById('btn-test-tiers').addEventListener('click', async () => 
         let totalCount = 0;
         let pageNum = 0;
         let lastPageCount = -1;
-        const maxPages = 20; // sécurité : 20 pages × 500 = 10 000 max
+        const maxPages = 200; // sécurité : 200 pages × 500 = 100 000 max
         html += '<span style="color:#7f8c8d">Comptage total par pagination...</span><br>';
         resultDiv.innerHTML = html;
         while (pageNum < maxPages) {
-            const urlPx = `${p.doliUrl}/thirdparties?limit=500&page=${pageNum}&sortfield=t.rowid&sortorder=ASC&_ts=${ts}`;
+            const urlPx = `${p.doliUrl}/thirdparties?limit=500&page=${pageNum}&sortfield=t.rowid&sortorder=ASC&properties=id&_ts=${ts}`;
             const resPx = await fetchDoli(urlPx, { headers });
             if (resPx.ok) {
                 const d = await resPx.json();
