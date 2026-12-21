@@ -1,9 +1,22 @@
+/** Nombre de caractères à partir duquel la recherche serveur (onSearch) est lancée. */
+const MIN_SEARCH_LENGTH = 2;
+
+/**
+ * Met un texte en forme pour la comparaison : minuscules, sans accents, apostrophe droite.
+ * @param {string} text - Texte à normaliser
+ * @returns {string} Texte normalisé
+ */
+function normalizeForSearch(text) {
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").toLowerCase();
+}
+
 export class CustomSelect {
     /**
      * @param {HTMLSelectElement} selectElement
      * @param {object} [options]
      * @param {function(string): Promise<void>} [options.onSearch] - Async callback appelé quand l'utilisateur tape.
-     *        Reçoit la chaîne de recherche. Doit repeupler les options du <select>, puis le composant re-rend.
+     *        Reçoit la chaîne de recherche et ajoute au <select> les options trouvées sur le serveur.
+     *        Le filtre local s'applique dans tous les cas, avant et après la réponse du serveur.
      */
     constructor(selectElement, options = {}) {
         this.selectElement = selectElement;
@@ -40,8 +53,9 @@ export class CustomSelect {
         const selectedOption = this.selectElement.options[this.selectElement.selectedIndex] || this.selectElement.options[0];
         let triggerText = selectedOption ? selectedOption.textContent : '-- Sélectionnez --';
 
-        this.trigger.innerHTML = `<span>${triggerText}</span>
+        this.trigger.innerHTML = `<span></span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+        this.trigger.querySelector('span').textContent = triggerText;
 
         this.optionsContainer = document.createElement('div');
         this.optionsContainer.className = 'custom-options-container';
@@ -71,18 +85,21 @@ export class CustomSelect {
         this.bindEvents();
     }
 
+    /**
+     * Affiche les options du <select> qui contiennent le filtre.
+     * @param {string} [filter=''] - Texte saisi
+     * @returns {number} Nombre d'options affichées
+     */
     renderOptions(filter = '') {
         this.optionsList.innerHTML = '';
-        const lowercaseFilter = filter.toLowerCase();
+        const normalizedFilter = normalizeForSearch(filter.trim());
         let matchCount = 0;
 
         Array.from(this.selectElement.options).forEach((option, index) => {
             const text = option.textContent;
-            const searchContext = (text + ' ' + (option.dataset.search || '')).toLowerCase();
+            const searchContext = normalizeForSearch(text + ' ' + (option.dataset.search || ''));
 
-            // En mode onSearch, on affiche tout (le filtre serveur a déjà été appliqué)
-            // En mode local, on filtre ici
-            if (!this.onSearch && !searchContext.includes(lowercaseFilter)) return;
+            if (!searchContext.includes(normalizedFilter)) return;
 
             const customOption = document.createElement('div');
             customOption.className = 'custom-option';
@@ -110,6 +127,8 @@ export class CustomSelect {
                 : 'Aucun résultat';
             this.optionsList.appendChild(noMatch);
         }
+
+        return matchCount;
     }
 
     showLoading() {
@@ -142,26 +161,27 @@ export class CustomSelect {
         this.searchInput.addEventListener('input', (e) => {
             const query = e.target.value;
 
-            if (this.onSearch) {
-                // Mode recherche serveur : debounce 400ms
-                clearTimeout(this._searchDebounce);
-                if (query.length === 0) {
-                    this.renderOptions();
-                    return;
-                }
-                this.showLoading();
+            clearTimeout(this._searchDebounce);
+            const matchCount = this.renderOptions(query);
+
+            // Recherche serveur en complément : debounce 400ms
+            if (this.onSearch && query.trim().length >= MIN_SEARCH_LENGTH) {
+                if (matchCount === 0) this.showLoading();
                 this._searchDebounce = setTimeout(async () => {
+                    let failed = false;
                     try {
-                        await this.onSearch(query);
-                        // Après que le callback a repeuplé le <select>, on re-rend
-                        this.renderOptions();
-                    } catch(err) {
+                        await this.onSearch(query.trim());
+                    } catch (err) {
+                        console.warn('Recherche serveur en échec :', err);
+                        failed = true;
+                    }
+                    // Une saisie plus récente a pris le relais
+                    if (this.searchInput.value !== query) return;
+
+                    if (this.renderOptions(query) === 0 && failed) {
                         this.optionsList.innerHTML = '<div class="custom-option disabled" style="color:#e74c3c;">Erreur de recherche</div>';
                     }
                 }, 400);
-            } else {
-                // Mode filtre local
-                this.renderOptions(query);
             }
         });
 
@@ -177,7 +197,18 @@ export class CustomSelect {
         this.trigger.classList.remove('open');
     }
 
+    /**
+     * Reprend les options du <select> modifié ailleurs, sans reconstruire le composant : la liste reste ouverte et la saisie est gardée.
+     */
     update() {
-        this.init();
+        if (!this.wrapper) {
+            this.init();
+            return;
+        }
+
+        const selectedOption = this.selectElement.options[this.selectElement.selectedIndex] || this.selectElement.options[0];
+        if (selectedOption) this.trigger.querySelector('span').textContent = selectedOption.textContent;
+
+        this.renderOptions(this.wrapper.classList.contains('open') ? this.searchInput.value : '');
     }
 }
