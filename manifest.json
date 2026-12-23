@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "ReedCRM",
-    "version": "23.0.4",
+    "version": "23.0.5",
     "default_locale": "fr",
     "description": "ReedCRM pour Dolibarr.org – Votre CRM directement dans votre navigateur. Gagnez du temps et optimisez votre suivi commercial.",
     "icons": {
