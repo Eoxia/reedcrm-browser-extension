@@ -105,6 +105,7 @@ Les données saisies (URL Dolibarr, clé API Dolibarr, tickets, opportunités, c
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| `23.0.5` | 2026-12-23 | Liste des projets chargée par pages, sans erreur 500 sur les grosses bases, recherche des projets sur le serveur et message clair si le serveur échoue (#59) ; bon libellé d'origine des opportunités dans les listes et les options (#61). Reprend aussi la recherche des tiers de la 23.0.4. | Ready for submission |
 | `23.0.4` | 2026-12-22 | Recherche des tiers sur le serveur pendant la frappe (tous les tiers trouvables, accents ignorés), nom des tiers toujours affiché dans la liste des tickets, chargement des tiers allégé (#56). | Ready for submission |
 | `23.0.3` | 2026-10-25 | Onboarding première connexion, badge commercial sur opportunités, pagination complète des tiers (#50), suppression du suivi RH, correction dimensions `icon128.png` (128×128), workflow CI/CD GitHub Actions (#52). | Ready for submission |
 | `22.0.0` | 2026-07-05 | Édition inline des tickets et opportunités, filtres rapides, pièces jointes multiples. | Published |
