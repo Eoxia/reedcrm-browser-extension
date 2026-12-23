@@ -2,7 +2,7 @@
 import { MESSAGE_TYPES } from '../../src/utils/constants.js';
 
 import { fetchDoli } from './src/api/dolibarr.js';
-import { extractTextFromHtml, escapeHtml, formatLineBreaksForAttribute } from './src/utils/formatters.js';
+import { extractTextFromHtml, escapeHtml, formatLineBreaksForAttribute, normalizeForSearch } from './src/utils/formatters.js';
 import { store } from './src/store/store.js';
 import { mapTicket } from './src/models/ticket.mapper.js';
 import { renderTicketItemHtml } from './src/components/ticket.js';
@@ -464,7 +464,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             try {
                 // On utilise thirdparty_ids ou un filtre SQL si nécessaire. limit=500 pour avoir tout
-                const response = await fetchDoli(`${apiUrl}/projects?limit=500&sortfield=t.ref&sortorder=DESC&thirdparty_ids=${socid}`, {
+                const response = await fetchDoli(`${apiUrl}/projects?limit=500&sortfield=t.ref&sortorder=DESC&thirdparty_ids=${socid}&properties=id,ref,title`, {
                     headers: {
                         'DOLAPIKEY': token,
                         'Accept': 'application/json',
@@ -729,246 +729,309 @@ document.addEventListener('DOMContentLoaded', () => {
                     headers['DOLAPIENTITY'] = String(entity).trim();
                 }
 
-                // On demande directement les derniers projets créés (t.rowid DESC) 
+                // On demande directement les derniers projets créés (t.rowid DESC)
                 // pour s'assurer d'avoir les opportunités les plus récentes.
-                const response = await fetchDoli(`${apiUrl}/projects?sortfield=t.rowid&sortorder=DESC&limit=100`, {
-                    method: 'GET',
-                    headers: headers
-                });
+                const oppProjects = await fetchProjects(apiUrl, headers, 100, 0, doliOppOnly ? '(t.usage_opportunity:=:1)' : '');
+                if (oppProjects.length === 0) {
+                    recentOppList.innerHTML = `<div style="text-align: center; color: #999;font-size: 11px; padding: 10px;">Aucune opportunité trouvée.</div>`;
+                    return;
+                }
 
-                if (response.ok) {
-                    const textData = await response.text();
-                    const projects = textData.trim() ? JSON.parse(textData) : [];
+                let customOppDict = {};
 
-                    if (Array.isArray(projects) && projects.length > 0) {
-                        let oppProjects = projects;
-                        if (doliOppOnly) {
-                            oppProjects = projects.filter(p => p.usage_opportunity == 1 || p.usage_opportunity === "1");
+                // 0. Injection du dictionnaire personnalisé de l'utilisateur (depuis Profils)
+                if (customDictMapStr) {
+                    customDictMapStr.split(/\r?\n/).forEach(line => {
+                        if(line.includes(':')){
+                            let [k,v] = line.split(':');
+                            k = k.replace(/^[iI][dD]\s*/, '').trim();
+                            if (k && v.trim()) customOppDict[k] = v.trim();
+                        } else if(line.includes('=')){
+                            let [k,v] = line.split('=');
+                            k = k.replace(/^[iI][dD]\s*/, '').trim();
+                            if (k && v.trim()) customOppDict[k] = v.trim();
+                        }
+                    });
+                }
+
+                let oppOriginDict = {};
+
+                // 1. Cas où l'origine est tirée du dictionnaire natif de Dolibarr (c_input_reason).
+                // Ne pas appeler /setup/dictionary/c_input_reason : cette route n'existe pas et provoque une erreur fatale dans Dolibarr 23
+                const dolibarrNativeInputReasons = {
+                    "1": "Campagne d'emailing",
+                    "2": "Campagne Fax",
+                    "3": "Campagne Publipostage",
+                    "4": "Campagne Téléphonique",
+                    "5": "Contact commercial",
+                    "6": "Contact entrant",
+                    "7": "Employé",
+                    "8": "Internet",
+                    "9": "Partenaire",
+                    "10": "Contact en boutique",
+                    "11": "Parrainage",
+                    "12": "Bouche à oreille"
+                };
+
+                // 2. Cas où l'origine est une simple liste déroulante (select) gérée dans les paramètres de l'extrafield
+                try {
+                    const efRes = await fetchDoli(`${apiUrl}/setup/extrafields`, { headers: headers });
+                    if (efRes.ok) {
+                        const efJson = await efRes.json();
+                        let oField = null;
+
+                        // Dolibarr API generally returns an array of objects for extrafields
+                        if (Array.isArray(efJson)) {
+                            oField = efJson.find(f => f.name === 'opporigin' || f.name === 'origine_opportunite' || f.name === 'origine');
+                        } else {
+                            // Fallback if it returns a grouped object
+                            const pFields = efJson.project || efJson.projet || efJson;
+                            oField = pFields.options_opporigin || pFields.opporigin || pFields.origine_opportunite || pFields.options_origine_opportunite;
                         }
 
-                        if (oppProjects.length > 0) {
-                            let customOppDict = {};
-                            
-                            // 0. Injection du dictionnaire personnalisé de l'utilisateur (depuis Profils)
-                            if (customDictMapStr) {
-                                customDictMapStr.split(/\r?\n/).forEach(line => {
-                                    if(line.includes(':')){
-                                        let [k,v] = line.split(':');
-                                        k = k.replace(/^[iI][dD]\s*/, '').trim();
-                                        if (k && v.trim()) customOppDict[k] = v.trim();
-                                    } else if(line.includes('=')){
-                                        let [k,v] = line.split('=');
-                                        k = k.replace(/^[iI][dD]\s*/, '').trim();
-                                        if (k && v.trim()) customOppDict[k] = v.trim();
-                                    }
+                        if (oField && oField.param) {
+                            if (typeof oField.param === 'string') {
+                                oField.param.split(/\r?\n/).forEach(line => {
+                                    const parts = line.split(',');
+                                    if (parts.length >= 2) oppOriginDict[parts[0].trim()] = parts.slice(1).join(',').trim();
+                                });
+                            } else if (typeof oField.param === 'object') {
+                                const paramsToMerge = oField.param.options || oField.param;
+                                Object.keys(paramsToMerge).forEach(k => {
+                                    oppOriginDict[k.toString()] = paramsToMerge[k];
                                 });
                             }
-                            
-                            let oppOriginDict = {};
-                            
-                            // 1. Cas où l'origine est tirée d'une table dictionnaire (sellist) comme c_input_reason
-                            try {
-                                const dictRes = await fetchDoli(`${apiUrl}/setup/dictionary/c_input_reason`, { headers: headers });
-                                if (dictRes.ok) {
-                                    const dictJson = await dictRes.json();
-                                    if (Array.isArray(dictJson)) {
-                                        dictJson.forEach(row => {
-                                            const rowId = row.id || row.rowid;
-                                            if (rowId) {
-                                                oppOriginDict[rowId.toString()] = row.label || row.libelle || row.code;
-                                            }
-                                        });
-                                    }
-                                }
-                            } catch(e) { console.warn("Erreur fetch dictionary", e); }
-
-                            // 1.b Fallback : Si l'API renvoie 404 (non exposé), on injecte le dictionnaire natif Dolibarr de base (c_input_reason)
-                            const dolibarrNativeInputReasons = {
-                                "1": "Campagne d'emailing",
-                                "2": "Campagne Fax",
-                                "3": "Campagne Publipostage",
-                                "4": "Campagne Téléphonique",
-                                "5": "Contact commercial",
-                                "6": "Contact entrant",
-                                "7": "Employé",
-                                "8": "Internet",
-                                "9": "Partenaire",
-                                "10": "Contact en boutique",
-                                "11": "Parrainage",
-                                "12": "Bouche à oreille"
-                            };
-
-                            // 2. Cas où l'origine est une simple liste déroulante (select) gérée dans les paramètres de l'extrafield
-                            try {
-                                const efRes = await fetchDoli(`${apiUrl}/setup/extrafields`, { headers: headers });
-                                if (efRes.ok) {
-                                    const efJson = await efRes.json();
-                                    let oField = null;
-                                    
-                                    // Dolibarr API generally returns an array of objects for extrafields
-                                    if (Array.isArray(efJson)) {
-                                        oField = efJson.find(f => f.name === 'opporigin' || f.name === 'origine_opportunite' || f.name === 'origine');
-                                    } else {
-                                        // Fallback if it returns a grouped object
-                                        const pFields = efJson.project || efJson.projet || efJson;
-                                        oField = pFields.options_opporigin || pFields.opporigin || pFields.origine_opportunite || pFields.options_origine_opportunite;
-                                    }
-
-                                    if (oField && oField.param) {
-                                        if (typeof oField.param === 'string') {
-                                            oField.param.split(/\r?\n/).forEach(line => {
-                                                const parts = line.split(',');
-                                                if (parts.length >= 2) oppOriginDict[parts[0].trim()] = parts.slice(1).join(',').trim();
-                                            });
-                                        } else if (typeof oField.param === 'object') {
-                                            const paramsToMerge = oField.param.options || oField.param;
-                                            Object.keys(paramsToMerge).forEach(k => {
-                                                oppOriginDict[k.toString()] = paramsToMerge[k];
-                                            });
-                                        }
-                                    }
-                                }
-                            } catch(e) { console.warn("Erreur fetch extrafields", e); }
-
-                            recentOppList.innerHTML = ''; // Nettoyer
-                            const sortedProjects = oppProjects.sort((a, b) => b.date_c - a.date_c).slice(0, limit);
-                            
-                            let usersList = [];
-                            if (usersPromise) {
-                                try { usersList = await usersPromise || []; } catch(e) { console.error("Erreur attente users dans opp", e); }
-                            }
-
-                            sortedProjects.forEach(project => {
-                                const mappedOpp = mapOpportunity(project, { activeProfile: { url: doliBaseUrl }, oppDictionaries: { customOppDict, oppOriginDict, dolibarrNativeInputReasons }, users: usersList });
-                                const html = renderOppItemHtml(mappedOpp);
-                                recentOppList.insertAdjacentHTML('beforeend', html);
-                            });
-
-                            if (typeof window.applyOppFilters === 'function') {
-                                window.applyOppFilters();
-                            }
-                        } else {
-                            recentOppList.innerHTML = `<div style="text-align: center; color: #999;font-size: 11px; padding: 10px;">Aucune opportunité trouvée.</div>`;
                         }
-                    } else {
-                        recentOppList.innerHTML = `<div style="text-align: center; color: #999;font-size: 11px; padding: 10px;">Aucune opportunité trouvée.</div>`;
                     }
-                } else {
-                    recentOppList.innerHTML = '';
-                    const d = document.createElement('div'); d.style.cssText = "text-align: center; color: #e74c3c;font-size: 11px; padding: 10px;";
-                    d.textContent = `Erreur API (${response.status})`;
-                    recentOppList.appendChild(d);
+                } catch(e) { console.warn("Erreur fetch extrafields", e); }
+
+                recentOppList.innerHTML = ''; // Nettoyer
+                const sortedProjects = oppProjects.sort((a, b) => b.date_c - a.date_c).slice(0, limit);
+
+                let usersList = [];
+                if (usersPromise) {
+                    try { usersList = await usersPromise || []; } catch(e) { console.error("Erreur attente users dans opp", e); }
                 }
+
+                sortedProjects.forEach(project => {
+                    const mappedOpp = mapOpportunity(project, { activeProfile: { url: doliBaseUrl }, oppDictionaries: { customOppDict, oppOriginDict, dolibarrNativeInputReasons }, users: usersList });
+                    const html = renderOppItemHtml(mappedOpp);
+                    recentOppList.insertAdjacentHTML('beforeend', html);
+                });
+
+                if (typeof window.applyOppFilters === 'function') {
+                    window.applyOppFilters();
+                }
+                observeCommercials(recentOppList, apiUrl, token, entity);
             } catch (error) {
                 recentOppList.innerHTML = '';
                 const d = document.createElement('div'); d.style.cssText = "text-align: center; color: #e74c3c;font-size: 11px; padding: 10px;";
-                d.textContent = `Erreur JS: ${error.message}`;
+                d.textContent = error.userMessage || `Erreur JS: ${error.message}`;
                 recentOppList.appendChild(d);
             }
         }
 
-        async function loadAllOpportunities(apiUrl, token, limit = 50, listCount, entity, oppOnly = true, isFullLoad = false) {
-            const allOppList = document.getElementById('all-opp-list');
-            if (!allOppList) return;
-            
-            if (!isFullLoad) {
-                const loaderHtml = `
-                    <div class="loader-container">
-                        <div class="loader-spinner"></div>
-                        <div>${chrome.i18n.getMessage("popup_33") || "Chargement des opportunites..."}</div>
-                    </div>
-                `;
-                allOppList.innerHTML = loaderHtml;
+        // Seuls champs utilisés par la liste : un projet complet pèse environ 4 Ko, et 5 000 projets complets épuisent les 128 Mo de PHP
+        const PROJECT_FIELDS = 'id,ref,title,statut,status,date_c,user_author_id,opp_amount,opp_percent,array_options';
+        const PROJECT_FIRST_PAGE_SIZE = 100;
+        const PROJECT_PAGE_SIZE = 500;
+        // Attributs supplémentaires de ReedCRM compris dans la recherche (voir searchString dans opportunity.mapper.js)
+        const PROJECT_SEARCH_EXTRAFIELDS = ['reedcrm_lastname', 'reedcrm_firstname', 'projectphone', 'reedcrm_email'];
+
+        // Recherche de projets sur le serveur, renseignée par loadAllOpportunities tant que la liste n'est pas entièrement chargée
+        let searchProjects = null;
+
+        /**
+         * Récupère une page de projets, les plus récents d'abord.
+         * @param {string} apiUrl - URL de l'API Dolibarr
+         * @param {Object} headers - En-têtes d'authentification
+         * @param {number} limit - Nombre de projets par page
+         * @param {number} [page=0] - Numéro de page
+         * @param {string} [sqlFilters=''] - Filtre au format « sqlfilters » de l'API Dolibarr
+         * @returns {Promise<Array<Object>>} Projets trouvés, liste vide si aucun
+         * @throws {DoliError} ReedCRM-1500 si le serveur est en erreur (HTTP 5xx)
+         */
+        async function fetchProjects(apiUrl, headers, limit, page = 0, sqlFilters = '') {
+            let url = `${apiUrl}/projects?sortfield=t.rowid&sortorder=DESC&limit=${limit}&page=${page}&properties=${PROJECT_FIELDS}`;
+            if (sqlFilters) url += `&sqlfilters=${encodeURIComponent(sqlFilters)}`;
+
+            const response = await fetchDoli(url, { method: 'GET', headers });
+            if (!response.ok) {
+                // fetchDoli rend toujours 500 : le vrai code HTTP n'est que dans le texte de l'erreur
+                const errorText = String(response.statusText || '');
+                const httpCode = (errorText.match(/HTTP (\d{3})/) || [])[1] || '';
+                if (httpCode === '404') return [];
+                if (httpCode.startsWith('5')) throw new DoliError('ReedCRM-1500', errorText, { substitution: httpCode });
+                // Délai dépassé : le texte se termine par l'URL appelée
+                throw new Error(errorText.replace(/ : https?:\S+$/, '') || `Erreur API (${response.status})`);
             }
 
-            const doliBaseUrl = apiUrl.replace(/\/api\/index\.php\/?$/, '');
+            const projects = await response.json();
+            return Array.isArray(projects) ? projects : [];
+        }
 
-            try {
-                const headers = {
-                    'DOLAPIKEY': token,
-                    'Accept': 'application/json'
-                };
-                if (entity && String(entity).trim() !== '') {
-                    headers['DOLAPIENTITY'] = String(entity).trim();
-                }
+        /**
+         * Construit le filtre « sqlfilters » de la recherche de projets : chaque mot doit se trouver dans un des champs.
+         * @param {string} query - Texte saisi
+         * @param {Array<string>} fields - Colonnes SQL où chercher
+         * @returns {string} Filtre au format « sqlfilters »
+         */
+        function buildProjectSearchFilter(query, fields) {
+            return query.split(/\s+/).filter(Boolean).map(word => {
+                // ' " ( ) : sont réservés par la syntaxe sqlfilters
+                const term = word.replace(/['"\u2018\u2019():\\]/g, '%');
+                return `(${fields.map(field => `(${field}:like:'%${term}%')`).join(' or ')})`;
+            }).join(' and ');
+        }
 
-                const response = await fetchDoli(`${apiUrl}/projects?sortfield=t.rowid&sortorder=DESC&limit=${limit}`, {
-                    method: 'GET',
-                    headers: headers
+        /**
+         * Affiche un message au-dessus de la liste des opportunités, ou le retire s'il est vide.
+         * @param {string} [message=''] - Message à afficher
+         * @param {boolean} [isError=false] - Présente le message comme une erreur
+         * @returns {void}
+         */
+        function showOppListStatus(message = '', isError = false) {
+            const statusElem = document.getElementById('opp-list-status');
+            if (!statusElem) return;
+            statusElem.textContent = message;
+            statusElem.classList.toggle('hidden', !message);
+            statusElem.classList.toggle('is-error', isError);
+        }
+
+        let commercialsObserver = null;
+        /**
+         * Demande les commerciaux d'un projet quand sa ligne s'affiche à l'écran : il faut une requête par projet.
+         * @param {Element} container - Élément qui contient les lignes
+         * @param {string} apiUrl - URL de l'API Dolibarr
+         * @param {string} token - Clé API Dolibarr
+         * @param {string} entity - Entité MultiCompany éventuelle
+         * @returns {void}
+         */
+        function observeCommercials(container, apiUrl, token, entity) {
+            if (!commercialsObserver) {
+                commercialsObserver = new IntersectionObserver((entries) => {
+                    const badges = entries.filter(entry => entry.isIntersecting).map(entry => entry.target);
+                    if (badges.length === 0) return;
+                    badges.forEach(badge => {
+                        commercialsObserver.unobserve(badge);
+                        badge.dataset.requested = '1';
+                    });
+                    loadProjectCommercials(apiUrl, token, entity, badges.map(badge => ({ id: badge.dataset.pid })));
                 });
+            }
+            container.querySelectorAll('.user-commercial-select:not([data-requested])').forEach(badge => commercialsObserver.observe(badge));
+        }
 
-                if (response.ok) {
-                    const textData = await response.text();
-                    const projects = textData.trim() ? JSON.parse(textData) : [];
+        /**
+         * Charge la liste des opportunités : les plus récentes tout de suite, puis les autres page par page en arrière-plan.
+         * @param {string} apiUrl - URL de l'API Dolibarr
+         * @param {string} token - Clé API Dolibarr
+         * @param {number} limit - Nombre maximal de projets à charger
+         * @param {number} listCount - Nombre de lignes visibles sans recherche
+         * @param {string} entity - Entité MultiCompany éventuelle
+         * @param {Promise<Array<Object>>} [usersPromise=null] - Utilisateurs, pour les initiales et les commerciaux
+         * @returns {Promise<void>}
+         */
+        async function loadAllOpportunities(apiUrl, token, limit, listCount, entity, usersPromise = null) {
+            const allOppList = document.getElementById('all-opp-list');
+            if (!allOppList) return;
 
-                    if (Array.isArray(projects) && projects.length > 0) {
-                        const sortedProjects = projects.sort((a, b) => b.date_c - a.date_c);
-                        
-                        const mappedOpps = sortedProjects.map(p => mapOpportunity(p, { activeProfile: { url: doliBaseUrl }, oppDictionaries: { customOppDict: typeof customOppDict !== 'undefined' ? customOppDict : {}, oppOriginDict: typeof oppOriginDict !== 'undefined' ? oppOriginDict : {}, dolibarrNativeInputReasons: typeof dolibarrNativeInputReasons !== 'undefined' ? dolibarrNativeInputReasons : {} }, users: typeof window.usersList !== 'undefined' ? window.usersList : [] }));
-                        store.setOpportunities(mappedOpps);
+            allOppList.innerHTML = `
+                <div class="loader-container">
+                    <div class="loader-spinner"></div>
+                    <div>${chrome.i18n.getMessage("popup_20")}</div>
+                </div>
+            `;
+            showOppListStatus();
 
-                        const countEl = document.getElementById('opp-count-total');
-                        if (countEl) {
-                            const openCount = mappedOpps.filter(o => String(o.stat) === '1').length;
-                            countEl.textContent = openCount;
-                        }
+            const doliBaseUrl = apiUrl.replace(/\/api\/index\.php\/?$/, '');
+            const headers = { 'DOLAPIKEY': token, 'Accept': 'application/json' };
+            if (entity && String(entity).trim() !== '') {
+                headers['DOLAPIENTITY'] = String(entity).trim();
+            }
 
-                        if (!isFullLoad) allOppList.innerHTML = '';
+            const countEl = document.getElementById('opp-count-total');
+            const listedIds = new Set();
+            let users = [];
+            let loadError = '';
 
-                        let htmlToAppend = '';
-                        let renderedCount = isFullLoad ? document.querySelectorAll('.opp-list-item').length : 0;
-                        
-                        store.state.opportunities.forEach((mappedOpp, index) => {
-                            if (isFullLoad && document.getElementById(`opp-list-item-${mappedOpp.id}`)) return;
-                            
-                            const html = renderOppItemHtml(mappedOpp);
-                            let displayStyle = index >= listCount ? 'display: none;' : '';
-                            let visibilityClass = index >= listCount ? 'initially-hidden' : 'initially-visible';
-                            const modifiedHtml = html.replace('class="', `class="${visibilityClass} `).replace('style="', `style="${displayStyle} `);
-                            
-                            htmlToAppend += modifiedHtml;
-                        });
-                        
-                        if (htmlToAppend) {
-                            allOppList.insertAdjacentHTML('beforeend', htmlToAppend);
-                        }
+            // Ajoute à la liste les projets qui n'y sont pas encore
+            const appendProjects = (projects, isSearchResult = false) => {
+                const newProjects = projects.filter(p => !listedIds.has(String(p.id))).sort((a, b) => b.date_c - a.date_c);
+                const mappedOpps = newProjects.map(p => mapOpportunity(p, { activeProfile: { url: doliBaseUrl }, oppDictionaries: {}, users }));
 
-                        if (typeof initInlineEdit === 'function') {
-                            initInlineEdit(apiUrl, token, entity);
-                        }
+                let html = '';
+                mappedOpps.forEach(mappedOpp => {
+                    const isHidden = isSearchResult || listedIds.size >= listCount;
+                    listedIds.add(String(mappedOpp.id));
+                    html += renderOppItemHtml(mappedOpp)
+                        .replace('class="', `class="${isHidden ? 'initially-hidden' : 'initially-visible'} `)
+                        .replace('style="', `style="${isHidden ? 'display: none;' : ''} `);
+                });
+                allOppList.insertAdjacentHTML('beforeend', html);
+                store.setOpportunities(store.state.opportunities.concat(mappedOpps));
 
-                        // Lancer le chargement asynchrone des commerciaux
-                        loadProjectCommercials(apiUrl, token, entity, sortedProjects);
+                if (countEl) countEl.textContent = store.state.opportunities.filter(o => String(o.stat) === '1').length;
+                applyOppFilters();
+                observeCommercials(allOppList, apiUrl, token, entity);
+            };
 
-                        if (typeof window.applyOppFilters === 'function') {
-                            window.applyOppFilters();
-                        }
-                    } else {
-                        if (!isFullLoad) {
-                            allOppList.innerHTML = `<div style="text-align: center; color: #999;font-size: 11px; padding: 10px;">Aucune opportunite.</div>`;
-                            const countEl = document.getElementById('opp-count-total');
-                            if (countEl) countEl.textContent = '0';
-                        }
+            store.setOpportunities([]);
+            try {
+                const firstPageSize = Math.min(limit, PROJECT_FIRST_PAGE_SIZE);
+                const firstProjects = await fetchProjects(apiUrl, headers, firstPageSize);
+                try { users = await usersPromise || []; } catch (e) { console.error("Erreur attente users dans opp", e); }
+
+                allOppList.innerHTML = '';
+                if (firstProjects.length === 0) {
+                    allOppList.innerHTML = `<div style="text-align: center; color: #999;font-size: 11px; padding: 10px;">Aucune opportunite.</div>`;
+                    if (countEl) countEl.textContent = '0';
+                    return;
+                }
+                appendProjects(firstProjects);
+                initInlineEdit(apiUrl, token, entity);
+                if (firstProjects.length < firstPageSize) return;
+
+                // Tous les projets restent trouvables à la frappe, même hors des pages déjà chargées.
+                // Un attribut supplémentaire absent de ce Dolibarr mettrait la requête SQL en erreur.
+                const searchFields = ['t.ref', 't.title'].concat(PROJECT_SEARCH_EXTRAFIELDS
+                    .filter(name => firstProjects.some(p => p.array_options && `options_${name}` in p.array_options))
+                    .map(name => `ef.${name}`));
+                searchProjects = async (query) => {
+                    showOppListStatus(chrome.i18n.getMessage('popup_20'));
+                    try {
+                        appendProjects(await fetchProjects(apiUrl, headers, 100, 0, buildProjectSearchFilter(query, searchFields)), true);
+                        showOppListStatus(loadError, true);
+                    } catch (error) {
+                        console.warn('Recherche de projets en échec :', error);
+                        showOppListStatus(error.userMessage || error.message, true);
                     }
-                } else {
-                    if (!isFullLoad) {
-                        allOppList.innerHTML = '';
-                        const d = document.createElement('div'); d.style.cssText = "text-align: center; color: #e74c3c;font-size: 11px; padding: 10px;";
-                        d.textContent = `Erreur API (${response.status})`;
-                        allOppList.appendChild(d);
-                        const countEl = document.getElementById('opp-count-total');
-                        if (countEl) countEl.textContent = '!';
+                };
+
+                runOppServerSearch(); // Texte déjà saisi pendant le chargement
+                if (limit <= firstPageSize) return;
+
+                const pageSize = Math.min(limit, PROJECT_PAGE_SIZE);
+                for (let page = 0; page * pageSize < limit; page++) {
+                    const projects = await fetchProjects(apiUrl, headers, pageSize, page);
+                    appendProjects(projects);
+                    if (projects.length < pageSize) {
+                        // Tout est chargé : le filtre local suffit
+                        searchProjects = null;
+                        break;
                     }
                 }
             } catch (error) {
-                if (!isFullLoad) {
+                console.warn('Liste des projets non chargée :', error);
+                const message = error.userMessage || error.message;
+                if (listedIds.size > 0) {
+                    loadError = `${chrome.i18n.getMessage('opp_list_incomplete', [String(listedIds.size)])} ${message}`;
+                } else {
                     allOppList.innerHTML = '';
-                    const d = document.createElement('div'); d.style.cssText = "text-align: center; color: #e74c3c;font-size: 11px; padding: 10px;";
-                    d.textContent = `Erreur JS: ${error.message}`;
-                    allOppList.appendChild(d);
-                    const countEl = document.getElementById('opp-count-total');
                     if (countEl) countEl.textContent = '!';
+                    loadError = message;
                 }
+                showOppListStatus(loadError, true);
             }
         }
 
@@ -1437,15 +1500,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 loadRecentTickets(p.doliUrl, p.doliApiToken, listCount, p.doliEntity, usersPromise, thirdpartiesPromise);
                 loadRecentOpportunities(p.doliUrl, p.doliApiToken, recentLimit, p.doliEntity, oppOnly, usersPromise, p.doliDictMap || "");
                 
-                // Progressive loading: first 100 fast, then the rest in background
-                const quickLimit = 100;
-                if (apiLimit > quickLimit) {
-                    loadAllOpportunities(p.doliUrl, p.doliApiToken, quickLimit, listCount, p.doliEntity, oppOnly, false).then(() => {
-                        loadAllOpportunities(p.doliUrl, p.doliApiToken, apiLimit, listCount, p.doliEntity, oppOnly, true);
-                    });
-                } else {
-                    loadAllOpportunities(p.doliUrl, p.doliApiToken, apiLimit, listCount, p.doliEntity, oppOnly, false);
-                }
+                loadAllOpportunities(p.doliUrl, p.doliApiToken, apiLimit, listCount, p.doliEntity, usersPromise);
 
                 // Optionnel: copier les assignees dans le select opp s'il se charge 
                 const setupOppAssignees = () => {
@@ -2249,7 +2304,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         window.applyOppFilters = applyOppFilters;
         function applyOppFilters() {
-            const query = (oppSearchInput ? oppSearchInput.value : '').toLowerCase().trim();
+            const query = normalizeForSearch(oppSearchInput ? oppSearchInput.value : '').trim();
             const items = document.querySelectorAll('.opp-list-item');
             
             if (query.length > 0 && query.length < 3) {
@@ -2303,12 +2358,22 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
+        /**
+         * Cherche aussi sur le serveur le texte saisi, tant que la liste n'est pas entièrement chargée.
+         * @returns {void}
+         */
+        function runOppServerSearch() {
+            const query = oppSearchInput ? oppSearchInput.value.trim() : '';
+            if (searchProjects && query.length >= 3) searchProjects(query);
+        }
+
         if (oppSearchInput) {
             let debounceTimer;
             oppSearchInput.addEventListener('input', () => {
                 clearTimeout(debounceTimer);
                 debounceTimer = setTimeout(() => {
                     applyOppFilters();
+                    runOppServerSearch();
                 }, 300);
             });
         }

@@ -1,3 +1,5 @@
+import { escapeHtml } from '../utils/formatters.js';
+
 export function renderOppItemHtml(mappedOpp) {
     const prenomVal = mappedOpp.oppPrenom || "";
     const nomVal = mappedOpp.oppNom || "";
@@ -49,7 +51,7 @@ export function renderOppItemHtml(mappedOpp) {
     }
 
     return `
-<div id="opp-list-item-${mappedOpp.id}" class="recent-ticket-item opp-list-item" style="align-items: flex-start;" data-search="${mappedOpp.searchString}" data-date="${mappedOpp.date_c || 0}" data-stat="${mappedOpp.stat}">
+<div id="opp-list-item-${mappedOpp.id}" class="recent-ticket-item opp-list-item" style="align-items: flex-start;" data-search="${escapeHtml(mappedOpp.searchString)}" data-date="${mappedOpp.date_c || 0}" data-stat="${mappedOpp.stat}">
     <div class="rt-left">
         <div class="rt-ref-group" style="display: flex; align-items: center; gap: 6px; white-space: nowrap;">
             <a href="${mappedOpp.projectUrl}" target="_blank" class="rt-ref" title="Ouvrir le projet">${mappedOpp.ref}</a>

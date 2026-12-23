@@ -814,5 +814,21 @@
     },
     "popup_ph_search_opp": {
         "message": "Search an opportunity..."
+    },
+    "error_1500": {
+        "message": "The Dolibarr server returned an error $1. If it happens again, contact your Dolibarr administrator.",
+        "placeholders": {
+            "1": {
+                "content": "$1"
+            }
+        }
+    },
+    "opp_list_incomplete": {
+        "message": "Incomplete list: $1 projects loaded.",
+        "placeholders": {
+            "1": {
+                "content": "$1"
+            }
+        }
     }
 }

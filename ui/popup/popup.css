@@ -1898,3 +1898,18 @@ a.rt-ref:hover {
     color: #0f172a;
 }
 
+/* Message au-dessus de la liste des opportunités : recherche en cours, liste incomplète, serveur en erreur */
+.opp-list-status {
+    flex-shrink: 0;
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: #eef2f5;
+    color: #475569;
+    font-size: 11px;
+}
+
+.opp-list-status.is-error {
+    background: #fdecea;
+    color: #c0392b;
+}

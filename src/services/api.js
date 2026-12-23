@@ -6,6 +6,7 @@
 
 const API_TIMEOUT = 10000; // 10 secondes
 const MAX_RETRIES = 2; // 2 tentatives
+const RETRYABLE_STATUSES = [429, 502, 503, 504]; // surcharge ou indisponibilité passagère
 
 /**
  * Fetch avec Timeout encapsulé
@@ -39,8 +40,8 @@ const apiCall = async (url, options = {}, retries = 0) => {
         
         if (!response.ok) {
             // Erreur HTTP != 2xx
-            if (retries < MAX_RETRIES && (response.status >= 500 || response.status === 429)) {
-                // Retry only on server errors or rate limiting
+            if (retries < MAX_RETRIES && RETRYABLE_STATUSES.includes(response.status)) {
+                // Une erreur 500 n'est pas relancée : la même requête échouerait encore, et une création pourrait passer deux fois
                 console.warn(`[API] Echec ${response.status} sur ${url}. Tentative ${retries + 1}/${MAX_RETRIES}...`);
                 await new Promise(res => setTimeout(res, 1000 * (retries + 1))); // backoff
                 return await apiCall(url, options, retries + 1);
