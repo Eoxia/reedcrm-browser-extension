@@ -19,3 +19,12 @@ export function formatLineBreaksForAttribute(str) {
     if (!str) return "";
     return String(str).replace(/\n/g, '&#10;');
 }
+
+/**
+ * Met un texte en forme pour la comparaison : minuscules, sans accents, apostrophe droite.
+ * @param {string} text - Texte à normaliser
+ * @returns {string} Texte normalisé
+ */
+export function normalizeForSearch(text) {
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").toLowerCase();
+}

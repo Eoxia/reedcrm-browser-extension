@@ -814,5 +814,21 @@
     },
     "popup_ph_search_opp": {
         "message": "Search an opportunity..."
+    },
+    "error_1500": {
+        "message": "Il server Dolibarr ha risposto con un errore $1. Se si ripete, avvisate l'amministratore del vostro Dolibarr.",
+        "placeholders": {
+            "1": {
+                "content": "$1"
+            }
+        }
+    },
+    "opp_list_incomplete": {
+        "message": "Elenco incompleto: $1 progetti caricati.",
+        "placeholders": {
+            "1": {
+                "content": "$1"
+            }
+        }
     }
 }

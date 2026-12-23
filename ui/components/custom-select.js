@@ -1,14 +1,7 @@
+import { normalizeForSearch } from '../popup/src/utils/formatters.js';
+
 /** Nombre de caractères à partir duquel la recherche serveur (onSearch) est lancée. */
 const MIN_SEARCH_LENGTH = 2;
-
-/**
- * Met un texte en forme pour la comparaison : minuscules, sans accents, apostrophe droite.
- * @param {string} text - Texte à normaliser
- * @returns {string} Texte normalisé
- */
-function normalizeForSearch(text) {
-    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'").toLowerCase();
-}
 
 export class CustomSelect {
     /**

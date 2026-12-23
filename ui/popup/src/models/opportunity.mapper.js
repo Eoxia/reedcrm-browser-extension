@@ -1,3 +1,5 @@
+import { normalizeForSearch } from '../utils/formatters.js';
+
 export function mapOpportunity(project, state) {
     let subject = project.title || project.ref || "Projet sans titre";
     if (subject.length > 50) subject = subject.substring(0, 50) + '...';
@@ -64,7 +66,8 @@ export function mapOpportunity(project, state) {
     let messageDisplay = project.description || "";
     if (messageDisplay.length > 100) messageDisplay = messageDisplay.substring(0, 100) + '...';
 
-    const searchString = `${projectRef} ${subject} ${oppNom} ${oppPrenom} ${oppTel} ${oppEmail} ${amountDisplay}`.toLowerCase();
+    // Titre entier : le sujet affiché est coupé à 50 caractères
+    const searchString = normalizeForSearch(`${projectRef} ${project.title || ''} ${oppNom} ${oppPrenom} ${oppTel} ${oppEmail} ${amountDisplay}`);
 
     let projectUrl = '#';
     if (state && state.activeProfile) {
