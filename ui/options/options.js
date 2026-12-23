@@ -1,5 +1,6 @@
 
 import { MESSAGE_TYPES } from '../../src/utils/constants.js';
+import { dropObsoleteOriginLines, fetchOriginLabels, getStandardOriginLabels } from '../popup/src/api/origins.js';
 
 // Remplacement global pour intercepter les fetch et les envoyer au SW (Règle 12)
 async function fetchDoli(url, options = {}) {
@@ -250,7 +251,7 @@ function loadProfileIntoForm(p) {
     document.getElementById('doli-ticket-category').value = p.doliTicketCategory || '';
     
     if (document.getElementById('doli-dict-map')) {
-        document.getElementById('doli-dict-map').value = p.doliDictMap || '';
+        document.getElementById('doli-dict-map').value = dropObsoleteOriginLines(p.doliDictMap);
     }
 
     // Affichage des permissions si elles existent
@@ -501,88 +502,16 @@ if(document.getElementById('btn-update-dict')){
             return;
         }
 
-        const token = p.doliApiToken;
-        const entity = p.doliEntity;
-        const headers = { 'DOLAPIKEY': token, 'Accept': 'application/json' };
-        if (entity && String(entity).trim() !== '') headers['DOLAPIENTITY'] = String(entity).trim();
-
         statusDiv.style.color = "#3498db";
         statusDiv.textContent = chrome.i18n.getMessage('opt_js_140');
 
-        let newDictLines = [];
-        
-        try {
-            const dictRes = await fetchDoli(`${p.doliUrl}/setup/dictionary/c_input_reason`, { headers: headers });
-            if (dictRes.ok) {
-                const dictJson = await dictRes.json();
-                if (Array.isArray(dictJson)) {
-                    dictJson.forEach(row => {
-                        const rowId = row.id || row.rowid;
-                        if (rowId) newDictLines.push(`${rowId} : ${row.label || row.libelle || row.code}`);
-                    });
-                }
-            }
-        } catch(e) {}
+        const originLabels = await fetchOriginLabels(p.doliUrl, p.doliApiToken, p.doliEntity);
+        const isFromApi = Object.keys(originLabels).length > 0;
 
-        try {
-            const efRes = await fetchDoli(`${p.doliUrl}/setup/extrafields`, { headers: headers });
-            if (efRes.ok) {
-                const efJson = await efRes.json();
-                let oField = null;
-                if (Array.isArray(efJson)) {
-                    oField = efJson.find(f => f.name === 'opporigin' || f.name === 'origine_opportunite' || f.name === 'origine');
-                } else {
-                    const pFields = efJson.project || efJson.projet || efJson;
-                    oField = pFields.options_opporigin || pFields.opporigin || pFields.origine_opportunite || pFields.options_origine_opportunite;
-                }
-
-                if (oField && oField.param) {
-                    let parsedParams = oField.param;
-                    if (typeof oField.param === 'string') {
-                        // cas string (code:label,code2:label2) - on ne parse que si on est sûr du format
-                    } else if (typeof oField.param === 'object') {
-                        const paramsToMerge = oField.param.options || oField.param;
-                        Object.keys(paramsToMerge).forEach(k => {
-                            if (!newDictLines.some(l => l.startsWith(`${k} :`))) {
-                                const val = paramsToMerge[k];
-                                // Skip metadata properties stored in param (e.g. {"c_input_reason:code": null})
-                                if (k.includes(':') && (val === null || val === '')) return;
-                                newDictLines.push(`${k} : ${val}`);
-                            }
-                        });
-                    }
-                }
-            }
-        } catch(e) {}
-
-        if (newDictLines.length === 0) {
-            // Injection du dictionnaire standard si les API refusent l'accès
-            const dolibarrNativeInputReasons = {
-                "1": "Campagne d'emailing",
-                "2": "Campagne Fax",
-                "3": "Campagne Publipostage",
-                "4": "Campagne Téléphonique",
-                "5": "Contact commercial",
-                "6": "Contact entrant",
-                "7": "Employé",
-                "8": "Internet",
-                "9": "Partenaire",
-                "10": "Contact en boutique",
-                "11": "Parrainage",
-                "12": "Bouche à oreille"
-            };
-            Object.keys(dolibarrNativeInputReasons).forEach(k => {
-                newDictLines.push(`${k} : ${dolibarrNativeInputReasons[k]}`);
-            });
-            
-            textarea.value = newDictLines.join('\n');
-            statusDiv.style.color = "#f39c12"; // Orange warning
-            statusDiv.textContent = chrome.i18n.getMessage('opt_js_141');
-        } else {
-            textarea.value = newDictLines.join('\n');
-            statusDiv.style.color = "#27ae60";
-            statusDiv.textContent = chrome.i18n.getMessage('opt_js_142');
-        }
+        // Origines standard de Dolibarr si l'API refuse l'accès
+        textarea.value = Object.entries(isFromApi ? originLabels : getStandardOriginLabels()).map(([id, label]) => `${id} : ${label}`).join('\n');
+        statusDiv.style.color = isFromApi ? "#27ae60" : "#f39c12"; // Orange warning
+        statusDiv.textContent = chrome.i18n.getMessage(isFromApi ? 'opt_js_142' : 'opt_js_141');
     });
 }
 

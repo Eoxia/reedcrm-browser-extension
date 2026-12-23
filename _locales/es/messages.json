@@ -288,7 +288,7 @@
         "description": "Extracted string opt_72"
     },
     "opt_73": {
-        "message": "[ES] 6 : Shop contact",
+        "message": "6 : Contacto tienda",
         "description": "Extracted string opt_73"
     },
     "opt_74": {
@@ -428,7 +428,7 @@
         "description": "Extracted string opt_ph_107"
     },
     "opt_ph_108": {
-        "message": "[ES] 1 : Appel entrant&#10;6 : Shop contact",
+        "message": "1 : Internet\n6 : Contacto tienda",
         "description": "Extracted string opt_ph_108"
     },
     "opt_ph_109": {
@@ -830,5 +830,41 @@
                 "content": "$1"
             }
         }
+    },
+    "origin_SRC_INTE": {
+        "message": "Internet"
+    },
+    "origin_SRC_CAMP_MAIL": {
+        "message": "Campaña correo"
+    },
+    "origin_SRC_CAMP_PHO": {
+        "message": "Campaña telefónica"
+    },
+    "origin_SRC_CAMP_FAX": {
+        "message": "Campaña fax"
+    },
+    "origin_SRC_COMM": {
+        "message": "Contacto comercial"
+    },
+    "origin_SRC_SHOP": {
+        "message": "Contacto tienda"
+    },
+    "origin_SRC_CAMP_EMAIL": {
+        "message": "Campaña E-Mailing"
+    },
+    "origin_SRC_WOM": {
+        "message": "Boca a boca"
+    },
+    "origin_SRC_PARTNER": {
+        "message": "Socio"
+    },
+    "origin_SRC_EMPLOYEE": {
+        "message": "Empleado"
+    },
+    "origin_SRC_SPONSORING": {
+        "message": "Patrocinador"
+    },
+    "origin_SRC_CUSTOMER": {
+        "message": "Contacto entrante de un cliente"
     }
 }

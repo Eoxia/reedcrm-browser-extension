@@ -52,16 +52,8 @@ export function mapOpportunity(project, state) {
     const oppWebsite = opts.options_reedcrm_website || opts.options_website || project.url || '';
     const oppOriginRaw = opts.options_opporigin || opts.options_origine_opportunite || opts.options_origine || opts.options_origin || opts.options_source || opts.options_provenance || opts.options_prov || opts.options_opp_origin || opts.options_canal || '';
     
-    let mappedOrigin = oppOriginRaw;
-    if (state && state.oppDictionaries) {
-        if (oppOriginRaw && state.oppDictionaries.customOppDict && state.oppDictionaries.customOppDict[oppOriginRaw]) {
-            mappedOrigin = state.oppDictionaries.customOppDict[oppOriginRaw];
-        } else if (oppOriginRaw && state.oppDictionaries.oppOriginDict && state.oppDictionaries.oppOriginDict[oppOriginRaw]) {
-            mappedOrigin = state.oppDictionaries.oppOriginDict[oppOriginRaw];
-        } else if (oppOriginRaw && state.oppDictionaries.dolibarrNativeInputReasons && state.oppDictionaries.dolibarrNativeInputReasons[oppOriginRaw]) {
-            mappedOrigin = state.oppDictionaries.dolibarrNativeInputReasons[oppOriginRaw];
-        }
-    }
+    // Dolibarr enregistre « 0 » quand aucune origine n'est choisie
+    const mappedOrigin = state?.originLabels?.[oppOriginRaw] || (String(oppOriginRaw) === '0' ? '' : oppOriginRaw);
 
     let messageDisplay = project.description || "";
     if (messageDisplay.length > 100) messageDisplay = messageDisplay.substring(0, 100) + '...';

@@ -2,6 +2,7 @@
 import { MESSAGE_TYPES } from '../../src/utils/constants.js';
 
 import { fetchDoli } from './src/api/dolibarr.js';
+import { loadOriginLabels } from './src/api/origins.js';
 import { extractTextFromHtml, escapeHtml, formatLineBreaksForAttribute, normalizeForSearch } from './src/utils/formatters.js';
 import { store } from './src/store/store.js';
 import { mapTicket } from './src/models/ticket.mapper.js';
@@ -713,7 +714,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }, 100);
         }
 
-        async function loadRecentOpportunities(apiUrl, token, limit = 10, entity, doliOppOnly = true, usersPromise = null, customDictMapStr = "") {
+        async function loadRecentOpportunities(apiUrl, token, limit = 10, entity, doliOppOnly = true, usersPromise = null, originLabelsPromise = null) {
             recentOppContainer.classList.remove('hidden');
             recentOppList.innerHTML = `
                 <div class="loader-container">
@@ -737,74 +738,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
-                let customOppDict = {};
-
-                // 0. Injection du dictionnaire personnalisé de l'utilisateur (depuis Profils)
-                if (customDictMapStr) {
-                    customDictMapStr.split(/\r?\n/).forEach(line => {
-                        if(line.includes(':')){
-                            let [k,v] = line.split(':');
-                            k = k.replace(/^[iI][dD]\s*/, '').trim();
-                            if (k && v.trim()) customOppDict[k] = v.trim();
-                        } else if(line.includes('=')){
-                            let [k,v] = line.split('=');
-                            k = k.replace(/^[iI][dD]\s*/, '').trim();
-                            if (k && v.trim()) customOppDict[k] = v.trim();
-                        }
-                    });
-                }
-
-                let oppOriginDict = {};
-
-                // 1. Cas où l'origine est tirée du dictionnaire natif de Dolibarr (c_input_reason).
-                // Ne pas appeler /setup/dictionary/c_input_reason : cette route n'existe pas et provoque une erreur fatale dans Dolibarr 23
-                const dolibarrNativeInputReasons = {
-                    "1": "Campagne d'emailing",
-                    "2": "Campagne Fax",
-                    "3": "Campagne Publipostage",
-                    "4": "Campagne Téléphonique",
-                    "5": "Contact commercial",
-                    "6": "Contact entrant",
-                    "7": "Employé",
-                    "8": "Internet",
-                    "9": "Partenaire",
-                    "10": "Contact en boutique",
-                    "11": "Parrainage",
-                    "12": "Bouche à oreille"
-                };
-
-                // 2. Cas où l'origine est une simple liste déroulante (select) gérée dans les paramètres de l'extrafield
-                try {
-                    const efRes = await fetchDoli(`${apiUrl}/setup/extrafields`, { headers: headers });
-                    if (efRes.ok) {
-                        const efJson = await efRes.json();
-                        let oField = null;
-
-                        // Dolibarr API generally returns an array of objects for extrafields
-                        if (Array.isArray(efJson)) {
-                            oField = efJson.find(f => f.name === 'opporigin' || f.name === 'origine_opportunite' || f.name === 'origine');
-                        } else {
-                            // Fallback if it returns a grouped object
-                            const pFields = efJson.project || efJson.projet || efJson;
-                            oField = pFields.options_opporigin || pFields.opporigin || pFields.origine_opportunite || pFields.options_origine_opportunite;
-                        }
-
-                        if (oField && oField.param) {
-                            if (typeof oField.param === 'string') {
-                                oField.param.split(/\r?\n/).forEach(line => {
-                                    const parts = line.split(',');
-                                    if (parts.length >= 2) oppOriginDict[parts[0].trim()] = parts.slice(1).join(',').trim();
-                                });
-                            } else if (typeof oField.param === 'object') {
-                                const paramsToMerge = oField.param.options || oField.param;
-                                Object.keys(paramsToMerge).forEach(k => {
-                                    oppOriginDict[k.toString()] = paramsToMerge[k];
-                                });
-                            }
-                        }
-                    }
-                } catch(e) { console.warn("Erreur fetch extrafields", e); }
-
                 recentOppList.innerHTML = ''; // Nettoyer
                 const sortedProjects = oppProjects.sort((a, b) => b.date_c - a.date_c).slice(0, limit);
 
@@ -813,8 +746,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     try { usersList = await usersPromise || []; } catch(e) { console.error("Erreur attente users dans opp", e); }
                 }
 
+                const originLabels = await originLabelsPromise || {};
+
                 sortedProjects.forEach(project => {
-                    const mappedOpp = mapOpportunity(project, { activeProfile: { url: doliBaseUrl }, oppDictionaries: { customOppDict, oppOriginDict, dolibarrNativeInputReasons }, users: usersList });
+                    const mappedOpp = mapOpportunity(project, { activeProfile: { url: doliBaseUrl }, originLabels, users: usersList });
                     const html = renderOppItemHtml(mappedOpp);
                     recentOppList.insertAdjacentHTML('beforeend', html);
                 });
@@ -930,9 +865,10 @@ document.addEventListener('DOMContentLoaded', () => {
          * @param {number} listCount - Nombre de lignes visibles sans recherche
          * @param {string} entity - Entité MultiCompany éventuelle
          * @param {Promise<Array<Object>>} [usersPromise=null] - Utilisateurs, pour les initiales et les commerciaux
+         * @param {Promise<Object<string, string>>} [originLabelsPromise=null] - Libellés des origines, par identifiant
          * @returns {Promise<void>}
          */
-        async function loadAllOpportunities(apiUrl, token, limit, listCount, entity, usersPromise = null) {
+        async function loadAllOpportunities(apiUrl, token, limit, listCount, entity, usersPromise = null, originLabelsPromise = null) {
             const allOppList = document.getElementById('all-opp-list');
             if (!allOppList) return;
 
@@ -953,12 +889,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const countEl = document.getElementById('opp-count-total');
             const listedIds = new Set();
             let users = [];
+            let originLabels = {};
             let loadError = '';
 
             // Ajoute à la liste les projets qui n'y sont pas encore
             const appendProjects = (projects, isSearchResult = false) => {
                 const newProjects = projects.filter(p => !listedIds.has(String(p.id))).sort((a, b) => b.date_c - a.date_c);
-                const mappedOpps = newProjects.map(p => mapOpportunity(p, { activeProfile: { url: doliBaseUrl }, oppDictionaries: {}, users }));
+                const mappedOpps = newProjects.map(p => mapOpportunity(p, { activeProfile: { url: doliBaseUrl }, originLabels, users }));
 
                 let html = '';
                 mappedOpps.forEach(mappedOpp => {
@@ -981,6 +918,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const firstPageSize = Math.min(limit, PROJECT_FIRST_PAGE_SIZE);
                 const firstProjects = await fetchProjects(apiUrl, headers, firstPageSize);
                 try { users = await usersPromise || []; } catch (e) { console.error("Erreur attente users dans opp", e); }
+                originLabels = await originLabelsPromise || {};
 
                 allOppList.innerHTML = '';
                 if (firstProjects.length === 0) {
@@ -1498,9 +1436,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const listCount = items.doliListCount !== undefined ? parseInt(items.doliListCount, 10) || 15 : 15;
                 
                 loadRecentTickets(p.doliUrl, p.doliApiToken, listCount, p.doliEntity, usersPromise, thirdpartiesPromise);
-                loadRecentOpportunities(p.doliUrl, p.doliApiToken, recentLimit, p.doliEntity, oppOnly, usersPromise, p.doliDictMap || "");
+                const originLabelsPromise = loadOriginLabels(p.doliUrl, p.doliApiToken, p.doliEntity, p.doliDictMap);
+                loadRecentOpportunities(p.doliUrl, p.doliApiToken, recentLimit, p.doliEntity, oppOnly, usersPromise, originLabelsPromise);
                 
-                loadAllOpportunities(p.doliUrl, p.doliApiToken, apiLimit, listCount, p.doliEntity, usersPromise);
+                loadAllOpportunities(p.doliUrl, p.doliApiToken, apiLimit, listCount, p.doliEntity, usersPromise, originLabelsPromise);
 
                 // Optionnel: copier les assignees dans le select opp s'il se charge 
                 const setupOppAssignees = () => {
