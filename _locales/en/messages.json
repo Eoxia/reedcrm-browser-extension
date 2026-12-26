@@ -866,5 +866,29 @@
     },
     "origin_SRC_CUSTOMER": {
         "message": "Incoming contact of a customer"
+    },
+    "ticket_status_0": {
+        "message": "Unread"
+    },
+    "ticket_status_1": {
+        "message": "Read"
+    },
+    "ticket_status_2": {
+        "message": "Assigned"
+    },
+    "ticket_status_3": {
+        "message": "In progress"
+    },
+    "ticket_status_5": {
+        "message": "Need more info"
+    },
+    "ticket_status_7": {
+        "message": "On hold"
+    },
+    "ticket_status_8": {
+        "message": "Closed"
+    },
+    "ticket_status_9": {
+        "message": "Canceled"
     }
 }

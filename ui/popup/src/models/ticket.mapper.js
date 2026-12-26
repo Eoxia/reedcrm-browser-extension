@@ -1,29 +1,60 @@
 import { extractTextFromHtml, escapeHtml, formatLineBreaksForAttribute } from '../utils/formatters.js';
 
-export function mapTicket(apiTicket, state) {
-    const stat = String(apiTicket.statut || apiTicket.status || "0");
-    let statusColor = "#95a5a6";
-    let statusLabelText = stat;
-    const statusMap = {
-        "0": "Non lu",
-        "1": "Lu",
-        "2": "Assigné",
-        "3": "En cours",
-        "4": "En attente",
-        "5": "Fermé",
-        "8": "Annulé"
-    };
+// Statuts officiels Dolibarr (Ticket::STATUS_*) : 0, 1, 2, 3, 5, 7, 8, 9
+const TICKET_STATUS_CONFIG = {
+    "0": { i18nKey: "ticket_status_0", fallback: "Non lu", color: "#e74c3c" },
+    "1": { i18nKey: "ticket_status_1", fallback: "Lu", color: "#3498db" },
+    "2": { i18nKey: "ticket_status_2", fallback: "Assigné", color: "#f1c40f" },
+    "3": { i18nKey: "ticket_status_3", fallback: "En cours", color: "#f39c12" },
+    "5": { i18nKey: "ticket_status_5", fallback: "En attente de retour", color: "#9b59b6" },
+    "7": { i18nKey: "ticket_status_7", fallback: "En attente", color: "#f39c12" },
+    "8": { i18nKey: "ticket_status_8", fallback: "Fermé", color: "#2ecc71" },
+    "9": { i18nKey: "ticket_status_9", fallback: "Annulé", color: "#7f8c8d" }
+};
 
-    if (statusMap[stat]) {
-        statusLabelText = statusMap[stat];
-        if (stat === "0") statusColor = "#e74c3c"; // Rouge
-        else if (stat === "1") statusColor = "#f39c12"; // Orange
-        else if (stat === "2") statusColor = "#f1c40f"; // Jaune
-        else if (stat === "3") statusColor = "#3498db"; // Bleu
-        else if (stat === "4") statusColor = "#9b59b6"; // Violet
-        else if (stat === "5") statusColor = "#2ecc71"; // Vert (Résolu/Fermé)
-        else if (stat === "8") statusColor = "#7f8c8d"; // Gris foncé (Annulé)
+/**
+ * Retourne le libellé traduit et la couleur associés à un code statut de ticket Dolibarr.
+ * @param {string|number} statusCode - Code numérique du statut (Ticket::STATUS_*)
+ * @returns {{ code: string, label: string, color: string }} Informations d'affichage du statut
+ */
+export function getTicketStatusInfo(statusCode) {
+    const code = statusCode !== undefined && statusCode !== null && String(statusCode).trim() !== ""
+        ? String(statusCode).trim()
+        : "0";
+    const entry = TICKET_STATUS_CONFIG[code];
+    if (!entry) {
+        return { code, label: code, color: "#95a5a6" };
     }
+    const i18nLabel = (typeof chrome !== 'undefined' && chrome.i18n && typeof chrome.i18n.getMessage === 'function')
+        ? chrome.i18n.getMessage(entry.i18nKey)
+        : '';
+    return {
+        code,
+        label: i18nLabel || entry.fallback,
+        color: entry.color
+    };
+}
+
+/**
+ * Retourne la liste ordonnée des statuts de ticket disponibles pour l'édition inline.
+ * @returns {Array<{ value: string, label: string, color: string }>} Options de statut
+ */
+export function getTicketStatusOptions() {
+    return Object.keys(TICKET_STATUS_CONFIG).map((value) => {
+        const { label, color } = getTicketStatusInfo(value);
+        return { value, label, color };
+    });
+}
+
+/**
+ * Transforme un ticket brut de l'API Dolibarr en modèle prêt pour l'affichage.
+ * @param {Object} apiTicket - Objet ticket renvoyé par l'API Dolibarr
+ * @param {Object} state - État global du store (tiers, utilisateurs, profil actif)
+ * @returns {Object} Ticket formaté pour le rendu
+ */
+export function mapTicket(apiTicket, state) {
+    const rawStat = apiTicket.fk_statut ?? apiTicket.statut ?? apiTicket.status;
+    const { code: stat, label: statusLabelText, color: statusColor } = getTicketStatusInfo(rawStat);
 
     const ticketRef = apiTicket.ref || apiTicket.track_id || `Ticket #${apiTicket.id}`;
     
