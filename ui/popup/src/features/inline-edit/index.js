@@ -1,4 +1,5 @@
 import { fetchDoli } from '../../api/dolibarr.js';
+import { getTicketStatusInfo, getTicketStatusOptions } from '../../models/ticket.mapper.js';
 
 export function initInlineEdit() {
     document.addEventListener('dblclick', (e) => {
@@ -71,17 +72,7 @@ export function initInlineEdit() {
                 }
                 
                 if (fieldName === 'fk_statut') {
-                    const statuses = {
-                        "0": "Non lu",
-                        "1": "Lu",
-                        "2": "Assigné",
-                        "3": "En cours",
-                        "4": "En attente de retour",
-                        "5": "En attente",
-                        "8": "Fermé (Résolu)",
-                        "9": "Annulé"
-                    };
-                    for (const [val, label] of Object.entries(statuses)) {
+                    for (const { value: val, label } of getTicketStatusOptions()) {
                         const opt = document.createElement('option');
                         opt.value = val;
                         opt.textContent = label.length > 15 ? label.substring(0, 15) + '..' : label;
@@ -440,19 +431,11 @@ export function initInlineEdit() {
     
                         if (fieldName === 'fk_statut') {
                             restoreOriginal(editable);
+                            const { label: statusLabel, color: statusColor } = getTicketStatusInfo(newValue);
                             const label = editable.querySelector('.tc-status-label');
-                            if (label) label.textContent = displayValue;
+                            if (label) label.textContent = statusLabel;
                             const dot = editable.querySelector('.tc-status-dot');
-                            if (dot) {
-                                let statusColor = "#95a5a6";
-                                const stat = String(newValue);
-                                if (stat === "0") statusColor = "#e74c3c";
-                                else if (stat === "1") statusColor = "#3498db";
-                                else if (["2", "3", "4", "5", "6", "7"].includes(stat)) statusColor = "#f39c12";
-                                else if (stat === "8") statusColor = "#27ae60";
-                                else if (stat === "9") statusColor = "#7f8c8d";
-                                dot.style.backgroundColor = statusColor;
-                            }
+                            if (dot) dot.style.backgroundColor = statusColor;
                             
                             // Met à jour la progression à 100% si on clôture le ticket
                             if (String(newValue) === '8') {

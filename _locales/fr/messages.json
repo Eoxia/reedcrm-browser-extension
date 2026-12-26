@@ -866,5 +866,29 @@
     },
     "origin_SRC_CUSTOMER": {
         "message": "Contact entrant d'un client"
+    },
+    "ticket_status_0": {
+        "message": "Non lu"
+    },
+    "ticket_status_1": {
+        "message": "Lu"
+    },
+    "ticket_status_2": {
+        "message": "Assigné"
+    },
+    "ticket_status_3": {
+        "message": "En cours"
+    },
+    "ticket_status_5": {
+        "message": "En attente de retour"
+    },
+    "ticket_status_7": {
+        "message": "En attente"
+    },
+    "ticket_status_8": {
+        "message": "Fermé"
+    },
+    "ticket_status_9": {
+        "message": "Annulé"
     }
 }
